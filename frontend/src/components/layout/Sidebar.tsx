@@ -12,6 +12,7 @@ const NAV_ITEMS = [
 interface SidebarProps {
   user: User
   onEditUser: () => void
+  onOpenSettings: () => void
   conversations: Conversation[]
   activeConversation: Conversation | null
   onSelectConversation: (conv: Conversation) => void
@@ -43,6 +44,7 @@ function Avatar({ name, size = 32, fontSize = 13 }: { name: string; size?: numbe
 export function Sidebar({
   user,
   onEditUser,
+  onOpenSettings,
   conversations,
   activeConversation,
   onSelectConversation,
@@ -333,7 +335,7 @@ export function Sidebar({
             </div>
             {[
               { icon: '✏️', label: '编辑资料', act: () => { onEditUser(); setShowUserMenu(false); } },
-              { icon: '⚙️', label: '系统设置', act: () => {} }
+              { icon: '⚙️', label: '系统设置', act: () => { onOpenSettings(); setShowUserMenu(false); } }
             ].map((item) => (
               <button
                 key={item.label}

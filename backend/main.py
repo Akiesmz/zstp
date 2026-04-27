@@ -15,7 +15,7 @@ logging.basicConfig(
 
 from .database import init_sqlite, init_chromadb
 from .services.embedding import init_embedding_model
-from .routers import documents, chat, knowledge, outline
+from .routers import documents, chat, knowledge, outline, user, system
 
 
 @asynccontextmanager
@@ -61,6 +61,8 @@ app.include_router(documents.router)
 app.include_router(chat.router)
 app.include_router(knowledge.router)
 app.include_router(outline.router)
+app.include_router(user.router)
+app.include_router(system.router)
 
 
 @app.get("/")

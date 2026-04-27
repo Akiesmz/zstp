@@ -69,7 +69,10 @@ async def ask_question(
             cursor.execute("SELECT last_insert_rowid() as id")
             conversation_id = cursor.fetchone()["id"]
 
-    # 5. 保存消息
+    # 5. 生成局部图谱
+    graph = generate_local_graph(chunks, query=q)
+
+    # 6. 保存消息
     with get_db_cursor() as cursor:
         # 保存用户消息
         cursor.execute("""
@@ -77,15 +80,17 @@ async def ask_question(
             VALUES (?, 'user', ?)
         """, (conversation_id, q))
 
-        # 保存助手消息（包含引用）
+        # 保存助手消息（包含回答、引用和局部图谱）
         refs_json = json.dumps([{"idx": r.idx, "doc": r.doc, "section": r.section, "page": r.page, "score": r.score, "text": r.text} for r in refs])
+        msg_data = {
+            "answer": answer,
+            "refs": refs_json,
+            "graph": graph.model_dump() if graph else None
+        }
         cursor.execute("""
             INSERT INTO messages (conversation_id, role, content)
             VALUES (?, 'assistant', ?)
-        """, (conversation_id, json.dumps({"answer": answer, "refs": refs_json})))
-
-    # 6. 尝试生成局部图谱（简化版，直接基于检索结果）
-    graph = generate_local_graph(chunks, query=q)
+        """, (conversation_id, json.dumps(msg_data)))
 
     return ChatResponse(
         answer=answer,
@@ -256,9 +261,14 @@ async def get_conversation_messages(conv_id: int):
                     msg["content"] = parsed.get("answer", row["content"])
                     refs_str = parsed.get("refs", "[]")
                     msg["refs"] = json.loads(refs_str) if isinstance(refs_str, str) else refs_str
+                    # 恢复局部图谱
+                    graph_data = parsed.get("graph")
+                    if graph_data:
+                        msg["graph"] = graph_data
                 except Exception:
                     msg["content"] = row["content"]
                     msg["refs"] = []
+                    msg["graph"] = None
             messages_out.append(msg)
         return messages_out
 

@@ -6,20 +6,17 @@ import { ChatPanel } from './components/chat/ChatPanel'
 import { DocsPage } from './components/documents/DocsPage'
 import { KGPage } from './components/knowledge/KGPage'
 import { OutlinePage } from './components/outline/OutlinePage'
-import { documentsApi, chatApi } from './api/client'
-import type { User, Conversation, Document } from './types'
-
-const MOCK_USER: User = {
-  name: '张研究员',
-  email: 'zhang@lab.edu.cn',
-  role: '研究员',
-  avatar: null
-}
+import { EditModal } from './components/layout/EditModal'
+import { SystemSettingsModal } from './components/layout/SystemSettingsModal'
+import { documentsApi, chatApi, userApi } from './api/client'
+import type { Conversation, Document } from './types'
 
 function App() {
   const {
     currentTab,
     setCurrentTab,
+    user,
+    setUser,
     documents,
     setDocuments,
     conversations,
@@ -36,11 +33,13 @@ function App() {
     setPendingOutlineDocId,
   } = useAppStore()
 
-  const [user] = useState<User>(MOCK_USER)
+  const [showEditModal, setShowEditModal] = useState(false)
+  const [showSettingsModal, setShowSettingsModal] = useState(false)
 
   useEffect(() => {
     documentsApi.list().then(setDocuments).catch(console.error)
     chatApi.listConversations().then(setConversations).catch(console.error)
+    userApi.getProfile().then(setUser).catch(console.error)
   }, [])
 
   const handleSelectConversation = async (conv: Conversation) => {
@@ -95,7 +94,8 @@ function App() {
     <div style={{ display: 'flex', height: '100vh', overflow: 'hidden' }}>
       <Sidebar
         user={user}
-        onEditUser={() => {}}
+        onEditUser={() => setShowEditModal(true)}
+        onOpenSettings={() => setShowSettingsModal(true)}
         conversations={conversations}
         activeConversation={activeConversation}
         onSelectConversation={handleSelectConversation}
@@ -153,6 +153,24 @@ function App() {
           </div>
         </div>
       </div>
+      {showEditModal && (
+        <EditModal
+          user={user}
+          onSave={async (updated) => {
+            try {
+              await userApi.updateProfile(updated)
+              setUser(updated)
+            } catch (e) {
+              console.error('Failed to update profile:', e)
+            }
+            setShowEditModal(false)
+          }}
+          onClose={() => setShowEditModal(false)}
+        />
+      )}
+      {showSettingsModal && (
+        <SystemSettingsModal onClose={() => setShowSettingsModal(false)} />
+      )}
     </div>
   )
 }

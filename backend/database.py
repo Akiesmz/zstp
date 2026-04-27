@@ -100,6 +100,40 @@ def init_sqlite():
             )
         """)
 
+        # 用户表
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS users (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                email TEXT,
+                role TEXT,
+                avatar TEXT,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+
+        # 系统配置表
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS system_config (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                api_key TEXT,
+                api_url TEXT,
+                llm_model TEXT,
+                chunk_size INTEGER DEFAULT 500,
+                chunk_overlap INTEGER DEFAULT 50,
+                embedding_model TEXT DEFAULT 'bge-m3',
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+
+        # 插入默认配置（如果不存在）
+        cursor.execute("SELECT id FROM system_config WHERE id = 1")
+        if not cursor.fetchone():
+            cursor.execute(
+                "INSERT INTO system_config (id, api_key, api_url, llm_model, chunk_size, chunk_overlap) VALUES (1, ?, ?, ?, ?, ?)",
+                ("sk-d4d98f9eea534d238ca708453a149155", "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions", "qwen3-32b", 500, 50)
+            )
+
         # 知识图谱边表
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS kg_edges (

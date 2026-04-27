@@ -11,7 +11,7 @@ from fastapi import APIRouter, UploadFile, File, HTTPException, BackgroundTasks,
 from fastapi.responses import JSONResponse
 
 from ..database import get_db_cursor, init_chromadb
-from ..services.pdf_parser import extract_text_from_pdf, get_pdf_info, PDFEncryptedError
+from ..services.pdf_parser import extract_text_from_pdf, get_pdf_info, PDFEncryptedError, PDFPasswordError
 from ..services.chunking import chunk_text
 from ..services.vector_store import add_document_chunks, delete_document_vectors
 from ..services.graph_builder import clear_document_graph
@@ -144,23 +144,50 @@ async def upload_document(
     file_size = os.path.getsize(file_path)
 
     # 先检测 PDF 是否加密（通过 get_pdf_info）
+    encrypted_detected = False
     try:
         pdf_info = get_pdf_info(file_path, password)
-        if pdf_info.get("encrypted") and not password:
-            # 清理文件
-            if os.path.exists(file_path):
-                os.remove(file_path)
-            raise HTTPException(
-                status_code=403,
-                detail="PDF_ENCRYPTED"
-            )
-    except HTTPException:
-        raise
+        encrypted_detected = pdf_info.get("encrypted", False)
+    except PDFPasswordError:
+        # 密码错误，清理文件并返回 403
+        if os.path.exists(file_path):
+            os.remove(file_path)
+        from fastapi.responses import JSONResponse
+        return JSONResponse(
+            status_code=403,
+            content={"detail": "PDF_PASSWORD_ERROR"}
+        )
     except Exception as e:
         # 清理文件
         if os.path.exists(file_path):
             os.remove(file_path)
         raise HTTPException(status_code=500, detail=f"Failed to read PDF: {e}")
+
+    if encrypted_detected and not password:
+        # 不要删除文件！保存到 DB，等用户输入密码后重试
+        with get_db_cursor() as cursor:
+            cursor.execute("SELECT id, created_at FROM documents WHERE file_path = ?", (str(file_path),))
+            existing = cursor.fetchone()
+            if existing:
+                doc_id = existing["id"]
+                created_at = existing["created_at"]
+                cursor.execute(
+                    "UPDATE documents SET name = ?, size = ?, status = 'error', error_message = 'PDF_ENCRYPTED' WHERE id = ?",
+                    (file.filename, file_size, doc_id)
+                )
+            else:
+                cursor.execute("""
+                    INSERT INTO documents (name, size, file_path, status, error_message)
+                    VALUES (?, ?, ?, 'error', 'PDF_ENCRYPTED')
+                """, (file.filename, file_size, str(file_path)))
+                doc_id = cursor.lastrowid
+                cursor.execute("SELECT created_at FROM documents WHERE id = ?", (doc_id,))
+                created_at = cursor.fetchone()["created_at"]
+        from fastapi.responses import JSONResponse
+        return JSONResponse(
+            status_code=403,
+            content={"detail": "PDF_ENCRYPTED", "doc_id": doc_id}
+        )
 
     # 保存到数据库
     try:

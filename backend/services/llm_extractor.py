@@ -6,7 +6,7 @@ import re
 import logging
 import httpx
 from typing import List, Optional
-from tenacity import retry, stop_after_attempt, wait_exponential
+from tenacity import retry, stop_after_attempt, wait_exponential, retry_if_exception_type
 
 from .. import config
 from ..models.schemas import KGExtractionResult, KGNode, KGEdge
@@ -27,7 +27,11 @@ class LLMExtractor:
         self.api_url = config.DASHSCOPE_API_URL
         self.model = config.LLM_MODEL
 
-    @retry(stop=stop_after_attempt(3), wait=wait_exponential(multiplier=1, min=2, max=10))
+    @retry(
+        stop=stop_after_attempt(3),
+        wait=wait_exponential(multiplier=2, min=5, max=30),
+        retry=retry_if_exception_type(httpx.TimeoutException)
+    )
     async def extract_knowledge_graph(self, text: str, prompt_template: str = None) -> KGExtractionResult:
         """
         从文本中抽取知识图谱
@@ -48,7 +52,11 @@ class LLMExtractor:
 
         return self._parse_llm_response(response)
 
-    @retry(stop=stop_after_attempt(3), wait=wait_exponential(multiplier=1, min=2, max=10))
+    @retry(
+        stop=stop_after_attempt(3),
+        wait=wait_exponential(multiplier=2, min=5, max=30),
+        retry=retry_if_exception_type(httpx.TimeoutException)
+    )
     async def generate_answer(
         self,
         question: str,
@@ -98,7 +106,7 @@ class LLMExtractor:
             "enable_thinking": False
         }
 
-        async with httpx.AsyncClient(timeout=120.0) as client:
+        async with httpx.AsyncClient(timeout=300.0) as client:
             response = await client.post(
                 self.api_url,
                 headers=headers,

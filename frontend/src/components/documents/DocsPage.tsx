@@ -60,7 +60,8 @@ export function DocsPage({ documents, onDocumentsChange, onSelectDocument }: Doc
       onDocumentsChange(prev => [doc, ...prev])
     } catch (error: any) {
       if (error.response?.data?.detail === 'PDF_ENCRYPTED') {
-        setPasswordModal({ docId: -1, file })
+        // docId from saved DB record; frontend uses it for password retry
+        setPasswordModal({ docId: error.response?.data?.doc_id ?? -1, file })
       } else {
         alert('上传失败: ' + (error.message || '未知错误'))
       }
@@ -80,12 +81,19 @@ export function DocsPage({ documents, onDocumentsChange, onSelectDocument }: Doc
   const handleRetry = async () => {
     if (!password.trim() || !passwordModal) return
     try {
-      const doc = await documentsApi.upload(passwordModal.file, password)
+      let doc
+      if (passwordModal.docId !== -1) {
+        // Use dedicated retry endpoint — re-processes saved file with password
+        doc = await documentsApi.retry(passwordModal.docId, password)
+      } else {
+        // Fallback: re-upload with password appended (docId not available)
+        doc = await documentsApi.upload(passwordModal.file, password)
+      }
       setPasswordModal(null)
       setPassword('')
       onDocumentsChange(prev => [doc, ...prev])
     } catch (error: any) {
-      alert('处理失败: ' + (error.message || '未知错误'))
+      alert('处理失败: ' + (error.response?.data?.detail || error.message || '未知错误'))
     }
   }
 

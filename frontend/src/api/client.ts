@@ -4,12 +4,13 @@ import type {
   ChatMessage,
   KGResponse,
   OutlineResponse,
-  ChatResponse
+  ChatResponse,
+  User
 } from '../types'
 
 const client = axios.create({
   baseURL: 'http://localhost:8000',
-  timeout: 30000
+  timeout: 1600000
 })
 
 // Documents API
@@ -78,6 +79,33 @@ export const knowledgeApi = {
 export const outlineApi = {
   getOutline: (docId: number) =>
     client.get<OutlineResponse>(`/api/outline/${docId}`).then(r => r.data)
+}
+
+// User API
+export const userApi = {
+  getProfile: () =>
+    client.get<User>('/api/user/profile').then(r => r.data),
+
+  updateProfile: (data: Partial<User>) =>
+    client.put<User>('/api/user/profile', data).then(r => r.data)
+}
+
+// System Config API
+export interface SystemConfig {
+  api_key: string
+  api_url: string
+  llm_model: string
+  chunk_size: number
+  chunk_overlap: number
+  embedding_model: string
+}
+
+export const systemApi = {
+  getConfig: () =>
+    client.get<SystemConfig>('/api/system/config').then(r => r.data),
+
+  updateConfig: (data: Partial<SystemConfig>) =>
+    client.put('/api/system/config', data).then(r => r.data)
 }
 
 export default client

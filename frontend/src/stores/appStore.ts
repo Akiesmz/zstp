@@ -1,10 +1,14 @@
 import { create } from 'zustand'
-import type { Document, Conversation, ChatMessage, KGResponse, TabType } from '../types'
+import type { Document, Conversation, ChatMessage, KGResponse, TabType, User } from '../types'
 
 interface AppState {
   // UI State
   currentTab: TabType
   setCurrentTab: (tab: TabType) => void
+
+  // User
+  user: User
+  setUser: (user: User) => void
 
   // Documents
   documents: Document[]
@@ -45,6 +49,10 @@ export const useAppStore = create<AppState>((set) => ({
   // UI State
   currentTab: 'chat',
   setCurrentTab: (tab) => set({ currentTab: tab }),
+
+  // User
+  user: { name: '张研究员', email: 'zhang@lab.edu.cn', role: '研究员', avatar: null },
+  setUser: (user) => set({ user }),
 
   // Documents
   documents: [],

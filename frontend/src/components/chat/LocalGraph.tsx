@@ -18,6 +18,9 @@ export function LocalGraph({ graph }: LocalGraphProps) {
   const [, setHov] = useState<string | null>(null)
   const [viewMode, setViewMode] = useState<LayoutMode>('force')
   const svgRef = useRef<SVGSVGElement>(null)
+  const transformRef = useRef({ x: 0, y: 0, k: 1 })
+  const simulationRef = useRef<d3.Simulation<SimNode, SimLink> | null>(null)
+  const draggedNodeRef = useRef<string | null>(null)
 
   const simNodes = useMemo<SimNode[]>(() => {
     if (!graph) return []
@@ -41,8 +44,12 @@ export function LocalGraph({ graph }: LocalGraphProps) {
 
     const svg = d3.select(svgRef.current)
     svg.selectAll('*').remove()
+    transformRef.current = { x: 0, y: 0, k: 1 }
 
+    const { x: tx, y: ty, k } = transformRef.current
     const g = svg.append('g')
+      .attr('class', 'lg-root')
+      .attr('transform', `translate(${tx},${ty}) scale(${k})`)
 
     // Arrow
     const defs = svg.append('defs')
@@ -59,6 +66,8 @@ export function LocalGraph({ graph }: LocalGraphProps) {
         .force('center', d3.forceCenter(SVG_W / 2, SVG_H / 2))
         .force('collision', d3.forceCollide<SimNode>().radius(d => getNodeRadius(d) + 8))
 
+      simulationRef.current = sim
+
       const link = g.append('g').selectAll('line').data(simLinks).enter().append('line')
         .attr('stroke', '#e2e8f0').attr('stroke-width', 1.5).attr('marker-end', 'url(#lg-arrow)')
 
@@ -66,6 +75,21 @@ export function LocalGraph({ graph }: LocalGraphProps) {
         .attr('font-size', 9).attr('fill', '#94a3b8').attr('text-anchor', 'middle').text(d => d.edge.label)
 
       const node = g.append('g').selectAll('g').data(simNodes).enter().append('g').style('cursor', 'pointer')
+        .call(d3.drag<SVGGElement, SimNode>()
+          .on('start', (event, d) => {
+            draggedNodeRef.current = d.id
+            if (!event.active) sim.alphaTarget(0.3).restart()
+            d.fx = d.x; d.fy = d.y
+          })
+          .on('drag', (event, d) => {
+            d.fx = event.x; d.fy = event.y
+          })
+          .on('end', (event, d) => {
+            draggedNodeRef.current = null
+            if (!event.active) sim.alphaTarget(0)
+            d.fx = null; d.fy = null
+          })
+        )
 
       node.append('circle')
         .attr('r', d => getNodeRadius(d))
@@ -94,10 +118,7 @@ export function LocalGraph({ graph }: LocalGraphProps) {
         linkLabel.attr('x', d => ((d.source.x ?? 0) + (d.target.x ?? 0)) / 2).attr('y', d => ((d.source.y ?? 0) + (d.target.y ?? 0)) / 2 - 5)
         node.attr('transform', d => `translate(${d.x ?? 0},${d.y ?? 0})`)
       })
-
-      return () => { sim.stop() }
     } else {
-      // Static
       const layout = getLayout(simNodes, viewMode)
       g.append('g').selectAll('line').data(simLinks).enter().append('line')
         .attr('x1', d => layout[d.source.id]?.[0] ?? 0).attr('y1', d => layout[d.source.id]?.[1] ?? 0)
@@ -130,7 +151,40 @@ export function LocalGraph({ graph }: LocalGraphProps) {
         d3.select(this).select('circle').attr('fill-opacity', 0.85).attr('stroke', TYPE_COLORS[d.type] || TYPE_COLORS.default).attr('stroke-width', 1.5)
       })
     }
+
+    // Zoom & pan (including mouse wheel)
+    const zoom = d3.zoom<SVGSVGElement, unknown>()
+      .scaleExtent([0.3, 3])
+      .on('zoom', (event) => {
+        if (draggedNodeRef.current) return
+        transformRef.current = { x: event.transform.x, y: event.transform.y, k: event.transform.k }
+        g.attr('transform', event.transform.toString())
+      })
+
+    svg.call(zoom)
+
+    return () => {
+      simulationRef.current?.stop()
+    }
   }, [simNodes, simLinks, viewMode])
+
+  const applyZoom = (factor: number, reset?: boolean) => {
+    if (!svgRef.current) return
+    const t = transformRef.current
+    if (reset) {
+      transformRef.current = { x: 0, y: 0, k: 1 }
+      d3.select(svgRef.current).call(
+        d3.zoom<SVGSVGElement, unknown>().transform as any,
+        d3.zoomIdentity
+      )
+    } else {
+      t.k = Math.max(0.3, Math.min(3, t.k * factor))
+      d3.select(svgRef.current).call(
+        d3.zoom<SVGSVGElement, unknown>().transform as any,
+        d3.zoomIdentity.translate(t.x, t.y).scale(t.k)
+      )
+    }
+  }
 
   if (!graph || graph.nodes.length === 0) {
     return (
@@ -161,8 +215,19 @@ export function LocalGraph({ graph }: LocalGraphProps) {
             transition: 'all .15s', fontFamily: 'inherit'
           }}>{m.l}</button>
         ))}
-        <div style={{ marginLeft: 'auto', display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-          {(['Model', 'Concept', 'Algorithm'] as const).map(t => (
+        {/* Zoom controls */}
+        <div style={{ marginLeft: 'auto', display: 'flex', gap: 3 }}>
+          {[{ label: '+', factor: 1.2 }, { label: '−', factor: 0.83 }, { label: '⊙', reset: true }].map((btn, i) => (
+            <button key={i} onClick={() => applyZoom(btn.factor!, btn.reset)} style={{
+              width: 22, height: 22, borderRadius: 5, border: '1px solid #e5e7eb',
+              background: '#fff', cursor: 'pointer', fontSize: 12, color: '#64748b',
+              display: 'flex', alignItems: 'center', justifyContent: 'center',
+              boxShadow: '0 1px 2px rgba(0,0,0,.06)'
+            }}>{btn.label}</button>
+          ))}
+        </div>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+          {(['模型', '概念', '算法'] as const).map(t => (
             <div key={t} style={{ display: 'flex', alignItems: 'center', gap: 3 }}>
               <div style={{ width: 7, height: 7, borderRadius: '50%', background: TYPE_COLORS[t] }} />
               <span style={{ fontSize: 9.5, color: '#94a3b8' }}>{t}</span>
@@ -170,7 +235,9 @@ export function LocalGraph({ graph }: LocalGraphProps) {
           ))}
         </div>
       </div>
-      <svg ref={svgRef} viewBox={`0 0 ${SVG_W} ${SVG_H}`} style={{ flex: 1, width: '100%' }} />
+      <div style={{ flex: 1, overflow: 'hidden', position: 'relative' }}>
+        <svg ref={svgRef} width="100%" height="100%" style={{ display: 'block' }} />
+      </div>
     </div>
   )
 }

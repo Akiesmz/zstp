@@ -140,19 +140,33 @@ def clean_text(text: str) -> str:
     return text
 
 
+class PDFPasswordError(Exception):
+    """PDF 密码错误"""
+    pass
+
+
 def get_pdf_info(pdf_path: Path, password: str = None) -> dict:
     """获取 PDF 文件信息"""
     doc = fitz.open(str(pdf_path))
-    if doc.is_encrypted:
-        if password:
-            doc.authenticate(password)
-        else:
-            doc.close()
-            return {"pages": 0, "title": "", "author": "", "encrypted": True}
-    info = {
-        "pages": len(doc),
-        "title": doc.metadata.get("title", ""),
-        "author": doc.metadata.get("author", ""),
-    }
-    doc.close()
+    try:
+        encrypted = doc.is_encrypted
+        if encrypted:
+            if password:
+                result = doc.authenticate(password)
+                if result > 0:
+                    encrypted = False  # password correct, document is now unlocked
+                else:
+                    # password wrong
+                    raise PDFPasswordError("PDF 密码错误")
+            # else: no password → encrypted stays True
+
+        meta = doc.metadata
+        info = {
+            "pages": len(doc),
+            "title": meta.get("title", "") if meta else "",
+            "author": meta.get("author", "") if meta else "",
+            "encrypted": encrypted,
+        }
+    finally:
+        doc.close()
     return info
